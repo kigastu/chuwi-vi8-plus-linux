@@ -91,7 +91,7 @@ unless you know exactly which way your unit boots; owners who tried to move a
 | Display | 8.0" IPS, 10-point capacitive touch. **Portrait-native: the scanout is 800x1280**, `/sys/class/graphics/fb0/virtual_size` reads `800,1280` — **verified on the unit**. The kernel has no orientation quirk for this model, so expect to rotate it yourself. See [40-post-install.md](40-post-install.md#if-everything-starts-sideways) |
 | Firmware | **32-bit (IA32) UEFI**, no CSM/legacy boot — but see the revision note below; confirm with `fw_platform_size` before trusting it. The unit this guide was written against reports AMI Aptio `2.17.1249`, **BIOS version `1ATFG007`, dated 12/11/2015** |
 | Ports | 1x USB Type-C (USB 2.0, power + data, OTG), micro-HDMI 1.4, microSD, 3.5 mm |
-| Battery | Li-Po. **Sources disagree:** Notebookcheck's review says 5000 mAh, the 4PDA thread's specification header says Chuwi claims 4000 mAh with owners measuring 3900-4050 mAh. Read your own with `cat /sys/class/power_supply/*/energy_full_design` rather than trusting either |
+| Battery | Li-Po. **Sources disagree:** Notebookcheck's review says 5000 mAh, the 4PDA thread's specification header says Chuwi claims 4000 mAh with owners measuring 3900-4050 mAh. Read your own with `cat /sys/class/power_supply/*/charge_full` -- **not** `energy_full_design`, which this PMIC does not expose at all. On the reference unit `charge_full` is 3909360 uAh, inside the range owners report |
 | Cameras | 2 MP front, 2 MP rear |
 
 The 64-bit CPU with 32-bit-only firmware is the single most important fact about this
@@ -994,6 +994,47 @@ missing bits that never got into it.
 
 So `MONO_SPEAKER` is worth setting for correctness, not for rescue. The half of the
 quirk still unverified here is `HP_LR_SWAPPED` — that needs headphones and an ear.
+
+#### Battery health cannot be measured here, and charging can be capped
+
+The AXP288 exposes no health metric worth the name. There is no
+`charge_full_design`, no `cycle_count`, and no `energy_full_design` -- the whole
+set on the reference unit is `capacity`, `capacity_alert_min`, `charge_full`,
+`charge_now`, `current_now`, `health`, `present`, `status`, `technology`,
+`type`, `voltage_max_design`, `voltage_now`, `voltage_ocv`. Without a design
+capacity to divide by, `charge_full` alone says nothing about wear.
+
+**The gauge is also too slow to measure internal resistance**, which would
+otherwise be the cheap proxy for an aged cell. Tried on 2026-10-03 while the
+battery was genuinely supplying the load: `voltage_now` and `current_now` did
+not move by a single microvolt or microamp across a four-core `openssl` load
+step, and sat frozen at `4241000`/`-128000` for 75 seconds of sampling. The
+`-128000` is exactly -128 mA, which looks like a quantisation step rather than a
+measurement. A discharge curve integrated over hours is the only figure this
+hardware can give.
+
+**Charging can be capped, though, and that is the useful part.** There is no
+`charge_control_end_threshold` anywhere on this machine and the driver takes no
+module parameters, but `constant_charge_voltage` under `axp288_charger` is
+writable:
+
+```sh
+echo 4100000 | sudo tee /sys/class/power_supply/axp288_charger/constant_charge_voltage
+```
+
+The cell is a 4.35 V design (`voltage_max_design`), so 4.10 V rests it near
+70-75% instead of parked at full -- which is what actually ages a tablet that
+never leaves the cable. **It costs no performance**: measured at both settings,
+the CPU held 1600019 kHz median and sha256 came out 87457.79k against 87396.35k,
+a difference inside noise.
+
+Two things to know before doing it. The charger does not merely stop: the load
+moves onto the cell, which here drew **-128 mA** and fell from 4.382 V to
+4.241 V within minutes, so the descent to the new target takes hours. And if the
+charger fails to resume at the new target, the cell keeps draining and a wall
+tablet in another city runs flat. `scripts/power/charge-limit.sh` installs the
+cap, a unit to reapply it at boot, and a watchdog that reverts to 4.35 V below
+3.95 V. Do not set the cap without the watchdog.
 
 #### The internal microphone records, and the obvious test does not show it
 
