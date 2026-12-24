@@ -16,6 +16,7 @@ page while a real touch swipe is injected into the touchscreen's event node.
     browserbench.py 9222 name  # the same, for anything speaking the devtools protocol
     taplatency.py              # how long the page takes to open a dialog after a tap
     gpuwork.py                 # whether the GPU is doing the compositing, from the kernel
+    animcost.py                # endless animations on the page, and what they cost in CPU
     viewport.py                # whether the page still owns the whole panel
     prefs.py                   # Firefox's live prefs and their defaults
     rss.sh /snap/firefox       # resident memory and process count for one browser

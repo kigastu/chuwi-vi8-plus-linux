@@ -196,11 +196,51 @@ column that matters is the last one, because it is what the next person can skip
 | Deep C-states | costly to disable | pinning the CPU out of C6+ raised median idle from 54 °C to 73 °C over 93 000 samples, against a 77 °C cliff |
 | Background daemons | innocent | 60 s rate window: ~2% of one core, all of userspace |
 | `upowerd` battery polling | innocent | A-B-A, no difference; the 700 s was history |
-| Dashboard CSS animations | innocent | `getAnimations()` across all 331 shadow roots: 0 running |
+| Dashboard CSS animations | innocent then, **guilty later** | `getAnimations()` across all 331 shadow roots: 0 running. A later check found two — [below](#two-scrolling-labels-cost-forty-per-cent-of-the-machine) |
 | Display rotation 180° | innocent | four alternating passes, 0.5 pt gap favouring rotated |
 | GPU / software compositing | innocent | `drm-engine-render`, 13.4% busy while scrolling |
 | Memory pressure | innocent | zram, 0 OOM kills in a day |
 | A logging service writing to eMMC | innocent | four passes, treatment gap below the warm-up drift |
+
+## Two scrolling labels cost forty per cent of the machine
+
+The animation row above was true when it was measured and is not a property of
+the tablet. It is a property of one dashboard on one day, and on 2026-12-24 the
+same check on the same unit found two endless animations: `bubble-scroll`, the
+marquee Bubble Card applies to a label too long for its button. They were the
+only endless animations on the page.
+
+Pausing those two and nothing else, on a page that was never reloaded:
+
+| | Firefox, of one core | whole machine |
+| --- | --- | --- |
+| running | 152.6% | 43.6% |
+| paused | 0.7% | 2.4% |
+| running again | 157.1% | 44.9% |
+| paused again | 9.5% | 4.2% |
+
+The gap between the arms is about 40 points of the whole machine; between
+identical passes it is under 2. This is idle cost, paid around the clock, and it
+is far more than every background daemon together. Frame timing was not measured
+here, so nothing in this section says how much smoother scrolling became.
+
+A second dashboard with no endless animations sat at 4.2% in both of its passes,
+against 43.9% and 42.3% for the original in the same alternation. The whole
+difference is the marquee: with it paused, the original page is just as cheap.
+
+Three things worth carrying to another machine:
+
+- **Re-run the check whenever the dashboard changes.** A label only starts
+  scrolling when its text outgrows the button, so a longer state — "Unavailable"
+  in place of "Off" — is enough to start one without anybody editing the page.
+- **Bare `document.getAnimations()` misses them.** It returned 0 with both
+  running. They live in shadow roots, and each root has to be asked separately.
+- **GPU busy does not reveal it.** The GPU sat at 9-10% throughout the day before
+  the fix, which looks like a machine with nothing to do. The cost is on the CPU.
+
+`scripts/panel-bench/animcost.py` lists the endless animations on whatever page
+the kiosk is showing and runs the comparison above. It takes about a minute and
+needs neither root nor a touch.
 
 ## Where the time actually goes
 
